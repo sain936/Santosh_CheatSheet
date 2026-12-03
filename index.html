@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PySpark + Delta Lake Cheat Sheet</title>
+<style>
+:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7fb;color:#1f2937;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;padding:24px}
+h1{margin:0;font-size:26px;letter-spacing:-.3px}
+.sub{color:#6b7280;font-size:12px;margin:4px 0 18px;padding-bottom:12px;border-bottom:3px solid #f5b301}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}
+.card{background:#fff;border:1px solid #e5e7eb;border-top:4px solid var(--c);border-radius:8px;padding:10px 12px;break-inside:avoid}
+.card h2{margin:0 0 8px;font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--c)}
+table{width:100%;border-collapse:collapse}
+td{padding:3px 0;vertical-align:top;font-size:11.5px;border-bottom:1px dashed #eceef3}
+tr:last-child td{border-bottom:0}
+td:first-child{color:#6b7280;width:34%;padding-right:8px}
+code,pre{font-family:"SF Mono",Menlo,Consolas,monospace;font-size:11px;color:#0f3d6b;background:#f1f5fb;border-radius:4px}
+code{padding:1px 5px;display:block;white-space:pre-wrap;word-break:break-word}
+pre{margin:4px 0;padding:6px 8px;white-space:pre-wrap;line-height:1.45}
+.tip,.warn{font-size:11.5px;padding:6px 8px;border-radius:5px;margin-top:6px}
+.tip{background:#ecfdf3;border:1px solid #a7e3c0;color:#14532d}
+.warn{background:#fff7e6;border:1px solid #f5d28a;color:#7a4a00}
+.wide{grid-column:1/-1}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.cols h3{margin:0;font-size:10.5px;color:#6b7280;text-transform:uppercase;letter-spacing:.8px}
+@page{size:A3 landscape;margin:8mm}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{background:#fff;padding:0}h1{font-size:22pt}.sub{font-size:9pt}
+.grid{display:block;column-count:4;column-gap:5mm}
+.card{display:block;margin:0 0 5mm;break-inside:avoid;page-break-inside:avoid}.card h2{font-size:9.5pt}
+td{font-size:8.8pt}code,pre{font-size:8.3pt}.tip,.warn{font-size:8.5pt}.cols h3{font-size:8pt}
+.wide{column-span:all}}
+.arch{margin-top:30px}.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.s2{grid-column:span 2}.s4{grid-column:1/-1}
+@media(max-width:900px){.g4{grid-template-columns:1fr}.s2,.s4{grid-column:auto}}
+svg{width:100%;height:auto;display:block}svg text{font-family:-apple-system,"Segoe UI",Arial,sans-serif;fill:#1f2937}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}.flow div{border:1px solid #c7d2fe;background:#eef2ff;border-radius:6px;padding:5px 8px;font-size:11px;line-height:1.35}.flow i{font-style:normal;color:#9ca3af}
+.note{font-size:11.5px;color:#374151;line-height:1.5;margin:6px 0 0}
+@media print{.arch{break-before:page;page-break-before:always;margin-top:0}.flow div,.note{font-size:8.6pt}}
+</style></head><body>
+<h1>PySpark + Delta Lake</h1>
+<div class="sub">Complete transformation, I/O &amp; optimization cheat sheet &middot; assumes <code style="display:inline">from pyspark.sql import functions as F</code> and <code style="display:inline">from pyspark.sql.window import Window</code></div>
+<div class="grid">
+
+<div class="card" style="--c:#2563eb"><h2>Read data</h2><table>
+<tr><td>CSV</td><td><code>spark.read.option("header",True).option("inferSchema",True).csv(path)</code></td></tr>
+<tr><td>Parquet</td><td><code>spark.read.parquet(path)</code></td></tr>
+<tr><td>JSON</td><td><code>spark.read.json(path)</code></td></tr>
+<tr><td>With schema</td><td><code>spark.read.schema("id INT, name STRING").csv(path)</code></td></tr>
+<tr><td>Table</td><td><code>spark.table("db.tbl")</code> / <code>spark.sql("SELECT * FROM db.tbl")</code></td></tr>
+<tr><td>JDBC</td><td><code>spark.read.format("jdbc").option("url",u).option("dbtable","t").load()</code></td></tr>
+<tr><td>From Python</td><td><code>spark.createDataFrame(rows, ["a","b"])</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#16a34a"><h2>Delta &mdash; read</h2><table>
+<tr><td>By path</td><td><code>spark.read.format("delta").load("/path/to/table")</code></td></tr>
+<tr><td>By name</td><td><code>spark.read.table("db.tbl")</code></td></tr>
+<tr><td>SQL path</td><td><code>spark.sql("SELECT * FROM delta.`/path/to/table`")</code></td></tr>
+<tr><td>DeltaTable obj</td><td><code>dt = DeltaTable.forPath(spark, path)<br>dt.toDF()</code></td></tr>
+<tr><td>By name obj</td><td><code>DeltaTable.forName(spark, "db.tbl")</code></td></tr>
+<tr><td>Is Delta?</td><td><code>DeltaTable.isDeltaTable(spark, path)</code></td></tr>
+<tr><td>Streaming read</td><td><code>spark.readStream.format("delta").load(path)</code></td></tr>
+<tr><td>Change feed</td><td><code>spark.read.format("delta").option("readChangeFeed","true").option("startingVersion",2).load(path)</code></td></tr>
+<tr><td>Table detail</td><td><code>spark.sql("DESCRIBE DETAIL delta.`/path`")</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#0d9488"><h2>Write data</h2><table>
+<tr><td>Modes</td><td><code>.mode("overwrite" | "append" | "ignore" | "errorifexists")</code></td></tr>
+<tr><td>Parquet</td><td><code>df.write.mode("overwrite").parquet(path)</code></td></tr>
+<tr><td>CSV</td><td><code>df.write.option("header",True).csv(path)</code></td></tr>
+<tr><td>Partitioned</td><td><code>df.write.partitionBy("date").parquet(path)</code></td></tr>
+<tr><td>Save as table</td><td><code>df.write.mode("append").saveAsTable("db.tbl")</code></td></tr>
+<tr><td>Single file</td><td><code>df.coalesce(1).write.csv(path)</code></td></tr>
+<tr><td>Dynamic overwrite</td><td><code>spark.conf.set("spark.sql.sources.partitionOverwriteMode","dynamic")</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#b45309"><h2>Select &amp; rename</h2><table>
+<tr><td>Select cols</td><td><code>df.select("a","b",F.col("c"))</code></td></tr>
+<tr><td>With expr</td><td><code>df.selectExpr("a + 2 as a2")</code></td></tr>
+<tr><td>Rename</td><td><code>df.withColumnRenamed("old","new")</code></td></tr>
+<tr><td>Drop</td><td><code>df.drop("col")</code></td></tr>
+<tr><td>Add / transform</td><td><code>df.withColumn("c", F.col("a") + 1)</code></td></tr>
+<tr><td>Literal</td><td><code>F.lit("x")</code></td></tr>
+<tr><td>Cast</td><td><code>F.col("age").cast("integer")</code></td></tr>
+<tr><td>Conditional</td><td><code>F.when(F.col("x")&gt;0,"pos").when(F.col("x")==0,"zero").otherwise("neg")</code></td></tr>
+<tr><td>Coalesce cols</td><td><code>F.coalesce("a","b",F.lit(0))</code></td></tr>
+<tr><td>Rename all</td><td><code>df.toDF(*[c.lower() for c in df.columns])</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#0891b2"><h2>Filter &amp; where</h2><table>
+<tr><td>Simple</td><td><code>df.filter(F.col("age") &gt; 18)</code></td></tr>
+<tr><td>SQL string</td><td><code>df.where("age &gt; 18 AND city = 'NYC'")</code></td></tr>
+<tr><td>AND / OR / NOT</td><td><code>(F.col("a")&gt;1) &amp; (F.col("b")=="x") | ~F.col("c")</code></td></tr>
+<tr><td>isin</td><td><code>F.col("c").isin(["a","b"])</code></td></tr>
+<tr><td>Between</td><td><code>F.col("x").between(1, 10)</code></td></tr>
+<tr><td>Like / rlike</td><td><code>F.col("n").like("%John%")<br>F.col("n").rlike("^J.*n$")</code></td></tr>
+<tr><td>Starts / contains</td><td><code>F.col("n").startswith("J") / .contains("oh")</code></td></tr>
+<tr><td>Null checks</td><td><code>F.col("x").isNull() / .isNotNull()</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#dc2626"><h2>Joins</h2><table>
+<tr><td>Inner</td><td><code>df1.join(df2, "id", "inner")</code></td></tr>
+<tr><td>Left / right</td><td><code>df1.join(df2, "id", "left")</code></td></tr>
+<tr><td>Full outer</td><td><code>df1.join(df2, "id", "outer")</code></td></tr>
+<tr><td>Multi-key</td><td><code>df1.join(df2, ["a","b"], "inner")</code></td></tr>
+<tr><td>Diff col names</td><td><code>df1.join(df2, df1.k == df2.id)</code></td></tr>
+<tr><td>Broadcast</td><td><code>df1.join(F.broadcast(df2), "id")</code></td></tr>
+<tr><td>Left anti</td><td><code>df1.join(df2, "id", "left_anti")</code></td></tr>
+<tr><td>Left semi</td><td><code>df1.join(df2, "id", "left_semi")</code></td></tr>
+<tr><td>Cross</td><td><code>df1.crossJoin(df2)</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#7c3aed"><h2>GroupBy &amp; aggregate</h2><table>
+<tr><td>Count</td><td><code>df.groupBy("col").count()</code></td></tr>
+<tr><td>Multi agg</td><td><code>.agg(F.sum("v"), F.avg("v"), F.min("v"), F.max("v"))</code></td></tr>
+<tr><td>Alias</td><td><code>.agg(F.sum("v").alias("total"))</code></td></tr>
+<tr><td>Count distinct</td><td><code>.agg(F.countDistinct("id"))</code></td></tr>
+<tr><td>Approx distinct</td><td><code>F.approx_count_distinct("id")</code></td></tr>
+<tr><td>Collect list/set</td><td><code>F.collect_list("x"), F.collect_set("x")</code></td></tr>
+<tr><td>First / last</td><td><code>F.first("x"), F.last("x")</code></td></tr>
+<tr><td>Pivot</td><td><code>.groupBy("a").pivot("b").sum("v")</code></td></tr>
+<tr><td>Rollup / cube</td><td><code>df.rollup("a","b").sum("v")</code></td></tr>
+<tr><td>Filter groups</td><td><code>.count().filter("count &gt; 5")</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#ea580c"><h2>Window functions</h2>
+<pre>w = Window.partitionBy("dept").orderBy("salary")</pre><table>
+<tr><td>Row number</td><td><code>F.row_number().over(w)</code></td></tr>
+<tr><td>Rank / dense</td><td><code>F.rank().over(w), F.dense_rank().over(w)</code></td></tr>
+<tr><td>Lag / lead</td><td><code>F.lag("c",1).over(w), F.lead("c",1).over(w)</code></td></tr>
+<tr><td>Running total</td><td><code>F.sum("v").over(w.rowsBetween(Window.unboundedPreceding, Window.currentRow))</code></td></tr>
+<tr><td>Moving avg</td><td><code>F.avg("v").over(w.rowsBetween(-2, 0))</code></td></tr>
+<tr><td>Ntile</td><td><code>F.ntile(4).over(w)</code></td></tr>
+<tr><td>Top-N per group</td><td><code>df.withColumn("rn", F.row_number().over(w)).filter("rn &lt;= 3")</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#0d9488"><h2>Sort, dedup &amp; nulls</h2><table>
+<tr><td>Sort</td><td><code>df.orderBy(F.col("a").desc())</code></td></tr>
+<tr><td>Multi-col</td><td><code>df.orderBy("a", F.col("b").desc())</code></td></tr>
+<tr><td>Nulls last</td><td><code>F.col("a").asc_nulls_last()</code></td></tr>
+<tr><td>Distinct</td><td><code>df.distinct()</code></td></tr>
+<tr><td>Drop dups</td><td><code>df.dropDuplicates(["a","b"])</code></td></tr>
+<tr><td>Fill nulls</td><td><code>df.fillna({"a":0,"b":"N/A"})</code></td></tr>
+<tr><td>Drop null rows</td><td><code>df.dropna(subset=["a","b"])</code></td></tr>
+<tr><td>Replace</td><td><code>df.replace("old","new","col")</code></td></tr>
+<tr><td>Limit</td><td><code>df.limit(100)</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#be185d"><h2>String functions</h2><table>
+<tr><td>Concat</td><td><code>F.concat(F.col("a"), F.lit("-"), F.col("b"))<br>F.concat_ws("-","a","b")</code></td></tr>
+<tr><td>Upper / lower</td><td><code>F.upper("c"), F.lower("c"), F.initcap("c")</code></td></tr>
+<tr><td>Trim</td><td><code>F.trim("c"), F.ltrim("c"), F.rtrim("c")</code></td></tr>
+<tr><td>Substring</td><td><code>F.substring("c", 1, 3)</code></td></tr>
+<tr><td>Length</td><td><code>F.length("c")</code></td></tr>
+<tr><td>Replace regex</td><td><code>F.regexp_replace("c", "[^0-9]", "")</code></td></tr>
+<tr><td>Extract regex</td><td><code>F.regexp_extract("c", r"(\d+)", 1)</code></td></tr>
+<tr><td>Split</td><td><code>F.split("c", ",")</code></td></tr>
+<tr><td>Pad</td><td><code>F.lpad("c", 5, "0")</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#4f46e5"><h2>Date &amp; time</h2><table>
+<tr><td>Now / today</td><td><code>F.current_timestamp(), F.current_date()</code></td></tr>
+<tr><td>Parse</td><td><code>F.to_date("c","yyyy-MM-dd")<br>F.to_timestamp("c","yyyy-MM-dd HH:mm:ss")</code></td></tr>
+<tr><td>Format</td><td><code>F.date_format("d","yyyy-MM")</code></td></tr>
+<tr><td>Parts</td><td><code>F.year("d"), F.month("d"), F.dayofweek("d")</code></td></tr>
+<tr><td>Add / sub</td><td><code>F.date_add("d",7), F.add_months("d",1)</code></td></tr>
+<tr><td>Diff</td><td><code>F.datediff("end","start")<br>F.months_between("end","start")</code></td></tr>
+<tr><td>Truncate</td><td><code>F.date_trunc("month","ts")</code></td></tr>
+<tr><td>Unix</td><td><code>F.unix_timestamp("ts"), F.from_unixtime("n")</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#65a30d"><h2>Arrays, maps &amp; structs</h2><table>
+<tr><td>Explode</td><td><code>df.select("id", F.explode("arr").alias("x"))</code></td></tr>
+<tr><td>Keep empty</td><td><code>F.explode_outer("arr")</code></td></tr>
+<tr><td>Array funcs</td><td><code>F.array_contains("arr","x"), F.size("arr")</code></td></tr>
+<tr><td>Build array</td><td><code>F.array("a","b")</code></td></tr>
+<tr><td>Struct field</td><td><code>F.col("s.field") / F.col("s")["field"]</code></td></tr>
+<tr><td>Build struct</td><td><code>F.struct("a","b").alias("s")</code></td></tr>
+<tr><td>Map value</td><td><code>F.col("m")["key"], F.map_keys("m")</code></td></tr>
+<tr><td>Parse JSON</td><td><code>F.from_json("j", schema), F.get_json_object("j","$.a")</code></td></tr>
+<tr><td>To JSON</td><td><code>F.to_json(F.struct("*"))</code></td></tr>
+<tr><td>Flatten struct</td><td><code>df.select("s.*")</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#ca8a04"><h2>Partition &amp; coalesce</h2><table>
+<tr><td>Repartition</td><td><code>df.repartition(200)</code></td></tr>
+<tr><td>By column</td><td><code>df.repartition(50, "country")</code></td></tr>
+<tr><td>Coalesce</td><td><code>df.coalesce(10)</code></td></tr>
+<tr><td>Check count</td><td><code>df.rdd.getNumPartitions()</code></td></tr>
+<tr><td>Shuffle parts</td><td><code>spark.conf.set("spark.sql.shuffle.partitions","200")</code></td></tr>
+<tr><td>Partition ID</td><td><code>F.spark_partition_id()</code></td></tr>
+</table>
+<div class="tip"><b>Rule of thumb:</b> repartition to increase or rebalance; coalesce to reduce before write. Aim for ~128 MB per partition.</div></div>
+
+<div class="card" style="--c:#0891b2"><h2>Union &amp; set ops</h2><table>
+<tr><td>By position</td><td><code>df1.union(df2)</code></td></tr>
+<tr><td>By name</td><td><code>df1.unionByName(df2)</code></td></tr>
+<tr><td>Missing cols</td><td><code>df1.unionByName(df2, allowMissingColumns=True)</code></td></tr>
+<tr><td>Intersect</td><td><code>df1.intersect(df2)</code></td></tr>
+<tr><td>Subtract</td><td><code>df1.subtract(df2)</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#16a34a"><h2>Delta &mdash; create &amp; write</h2><table>
+<tr><td>Write path</td><td><code>df.write.format("delta").mode("overwrite").save(path)</code></td></tr>
+<tr><td>Write table</td><td><code>df.write.format("delta").saveAsTable("db.tbl")</code></td></tr>
+<tr><td>Partitioned</td><td><code>.partitionBy("date")</code></td></tr>
+<tr><td>Replace partitions</td><td><code>.option("replaceWhere","date = '2024-01-01'")</code></td></tr>
+<tr><td>Create (SQL)</td><td><code>CREATE TABLE t (id INT, n STRING) USING DELTA</code></td></tr>
+<tr><td>Create (API)</td><td><code>DeltaTable.createIfNotExists(spark).tableName("t").addColumn("id","INT").execute()</code></td></tr>
+<tr><td>Convert parquet</td><td><code>DeltaTable.convertToDelta(spark, "parquet.`/path`")</code></td></tr>
+<tr><td>Streaming write</td><td><code>df.writeStream.format("delta").option("checkpointLocation",cp).start(path)</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#dc2626"><h2>Delta &mdash; update, delete, merge</h2>
+<pre>from delta.tables import DeltaTable
+tgt = DeltaTable.forPath(spark, path)
+
+tgt.alias("t").merge(src.alias("s"), "t.id = s.id") \
+  .whenMatchedUpdateAll() \
+  .whenNotMatchedInsertAll() \
+  .execute()</pre><table>
+<tr><td>Update</td><td><code>tgt.update("id = 1", {"name": F.lit("X")})</code></td></tr>
+<tr><td>Delete</td><td><code>tgt.delete("date &lt; '2023-01-01'")</code></td></tr>
+<tr><td>Conditional merge</td><td><code>.whenMatchedUpdate(condition="s.ts &gt; t.ts", set={"v":"s.v"})<br>.whenMatchedDelete(condition="s.del = true")</code></td></tr>
+<tr><td>Delete unmatched</td><td><code>.whenNotMatchedBySourceDelete()</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#2563eb"><h2>Delta &mdash; time travel &amp; history</h2><table>
+<tr><td>By version</td><td><code>spark.read.format("delta").option("versionAsOf",3).load(path)</code></td></tr>
+<tr><td>By timestamp</td><td><code>.option("timestampAsOf","2024-01-01")</code></td></tr>
+<tr><td>SQL</td><td><code>SELECT * FROM t VERSION AS OF 3</code></td></tr>
+<tr><td>History</td><td><code>tgt.history().show()</code></td></tr>
+<tr><td>Restore</td><td><code>tgt.restoreToVersion(2)<br>tgt.restoreToTimestamp("2024-01-01")</code></td></tr>
+<tr><td>Clone</td><td><code>CREATE TABLE c SHALLOW CLONE src</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#7c3aed"><h2>Delta &mdash; schema &amp; constraints</h2><table>
+<tr><td>Merge schema</td><td><code>.option("mergeSchema","true")</code></td></tr>
+<tr><td>Overwrite schema</td><td><code>.option("overwriteSchema","true")</code></td></tr>
+<tr><td>Auto-merge (MERGE)</td><td><code>spark.databricks.delta.schema.autoMerge.enabled = true</code></td></tr>
+<tr><td>Add column</td><td><code>ALTER TABLE t ADD COLUMNS (c INT)</code></td></tr>
+<tr><td>Constraint</td><td><code>ALTER TABLE t ADD CONSTRAINT pos CHECK (amt &gt; 0)</code></td></tr>
+<tr><td>Not null</td><td><code>ALTER TABLE t ALTER COLUMN id SET NOT NULL</code></td></tr>
+<tr><td>Properties</td><td><code>ALTER TABLE t SET TBLPROPERTIES (delta.enableChangeDataFeed = true)</code></td></tr>
+<tr><td>Describe</td><td><code>DESCRIBE HISTORY t / DESCRIBE DETAIL t</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#7c3aed"><h2>Optimize &amp; Z-order</h2>
+<pre>spark.sql("""
+  OPTIMIZE delta.`/path/to/table`
+  ZORDER BY (country, event_date)
+""")</pre>
+<div class="tip"><b>When to use:</b> high-cardinality columns used in WHERE/JOIN, 2&ndash;4 cols max. Co-locates data so fewer files are scanned.</div>
+<div class="warn"><b>Avoid on:</b> partition columns, boolean/low-cardinality columns, columns never used in filters.</div></div>
+
+<div class="card" style="--c:#16a34a"><h2>Vacuum &mdash; storage cleanup</h2>
+<pre># dry run first
+spark.sql("VACUUM delta.`/path` DRY RUN")
+# default retention = 168 h (7 days)
+spark.sql("VACUUM delta.`/path` RETAIN 168 HOURS")
+# via API
+tgt.vacuum(168)</pre>
+<div class="warn"><b>Caution:</b> never go below 168 h &mdash; it breaks time travel and can break streaming checkpoint lag.</div></div>
+
+<div class="card" style="--c:#2563eb"><h2>Inspect, stats &amp; sampling</h2><table>
+<tr><td>Schema</td><td><code>df.printSchema(); df.dtypes; df.columns</code></td></tr>
+<tr><td>Show full</td><td><code>df.show(20, truncate=False)</code></td></tr>
+<tr><td>Stats</td><td><code>df.describe().show(); df.summary().show()</code></td></tr>
+<tr><td>Count / empty</td><td><code>df.count(); df.isEmpty()</code></td></tr>
+<tr><td>Sample</td><td><code>df.sample(0.1, seed=42)</code></td></tr>
+<tr><td>Split</td><td><code>train, test = df.randomSplit([0.8,0.2], seed=1)</code></td></tr>
+<tr><td>Quantiles</td><td><code>df.approxQuantile("v", [0.5,0.95], 0.01)</code></td></tr>
+<tr><td>Corr / crosstab</td><td><code>df.stat.corr("a","b"); df.stat.crosstab("a","b")</code></td></tr>
+<tr><td>Define schema</td><td><code>StructType([StructField("id",IntegerType(),True)])</code></td></tr>
+<tr><td>To pandas</td><td><code>df.limit(1000).toPandas()</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#0d9488"><h2>Spark SQL &amp; views</h2><table>
+<tr><td>Temp view</td><td><code>df.createOrReplaceTempView("v")</code></td></tr>
+<tr><td>Global view</td><td><code>df.createGlobalTempView("v")  # global_temp.v</code></td></tr>
+<tr><td>Run SQL</td><td><code>spark.sql("SELECT a, count(*) FROM v GROUP BY a")</code></td></tr>
+<tr><td>CTE</td><td><code>WITH x AS (SELECT ...) SELECT * FROM x</code></td></tr>
+<tr><td>Catalog</td><td><code>spark.catalog.listTables(); spark.catalog.cacheTable("v")</code></td></tr>
+<tr><td>Drop view</td><td><code>spark.catalog.dropTempView("v")</code></td></tr>
+<tr><td>Chain funcs</td><td><code>df.transform(my_func)</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#be185d"><h2>UDFs</h2><table>
+<tr><td>Python UDF</td><td><code>@F.udf("string")
+def f(x): return x.upper()</code></td></tr>
+<tr><td>Pandas UDF</td><td><code>@F.pandas_udf("double")
+def g(s: pd.Series) -&gt; pd.Series: return s * 2</code></td></tr>
+<tr><td>Register for SQL</td><td><code>spark.udf.register("f", f)</code></td></tr>
+<tr><td>Group apply</td><td><code>df.groupBy("k").applyInPandas(fn, schema)</code></td></tr>
+<tr><td>Batch map</td><td><code>df.mapInPandas(fn, schema)</code></td></tr>
+</table>
+<div class="warn">Prefer built-ins &gt; pandas UDF &gt; Python UDF (slowest).</div></div>
+
+<div class="card" style="--c:#65a30d"><h2>Higher-order &amp; array funcs</h2><table>
+<tr><td>Transform</td><td><code>F.transform("arr", lambda x: x * 2)</code></td></tr>
+<tr><td>Filter</td><td><code>F.filter("arr", lambda x: x &gt; 0)</code></td></tr>
+<tr><td>Aggregate</td><td><code>F.aggregate("arr", F.lit(0), lambda a,x: a + x)</code></td></tr>
+<tr><td>Exists / forall</td><td><code>F.exists("arr", lambda x: x &gt; 5)</code></td></tr>
+<tr><td>Distinct / sort</td><td><code>F.array_distinct("a"), F.sort_array("a")</code></td></tr>
+<tr><td>Join / slice</td><td><code>F.array_join("a", ","), F.slice("a", 1, 3)</code></td></tr>
+<tr><td>Zip</td><td><code>F.arrays_zip("a","b"), F.map_from_arrays("k","v")</code></td></tr>
+<tr><td>Pos explode</td><td><code>F.posexplode("arr")</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#4f46e5"><h2>Math, hash &amp; misc</h2><table>
+<tr><td>Round</td><td><code>F.round("x",2), F.ceil("x"), F.floor("x"), F.abs("x")</code></td></tr>
+<tr><td>Power</td><td><code>F.sqrt("x"), F.pow("x",2), F.log("x")</code></td></tr>
+<tr><td>Row-wise</td><td><code>F.greatest("a","b"), F.least("a","b")</code></td></tr>
+<tr><td>NaN</td><td><code>F.isnan("x"), F.nanvl("x", F.lit(0))</code></td></tr>
+<tr><td>Hash</td><td><code>F.md5("c"), F.sha2("c",256), F.hash("a","b")</code></td></tr>
+<tr><td>Surrogate id</td><td><code>F.monotonically_increasing_id()</code></td></tr>
+<tr><td>Random</td><td><code>F.rand(seed=7), F.expr("uuid()")</code></td></tr>
+<tr><td>Source file</td><td><code>F.input_file_name()</code></td></tr>
+<tr><td>Unpivot</td><td><code>df.unpivot(["id"], ["q1","q2"], "qtr", "val")  # 3.4+</code></td></tr>
+<tr><td>Ignore nulls</td><td><code>F.last("x", ignorenulls=True).over(w)</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#dc2626"><h2>Structured Streaming</h2>
+<pre>(spark.readStream.format("delta").load(src)
+  .withWatermark("ts", "10 minutes")
+  .groupBy(F.window("ts", "5 minutes"), "k").count()
+  .writeStream.format("delta")
+  .outputMode("append")
+  .option("checkpointLocation", cp)
+  .trigger(availableNow=True)
+  .start(dst))</pre><table>
+<tr><td>Modes</td><td><code>append | update | complete</code></td></tr>
+<tr><td>Triggers</td><td><code>processingTime="1 minute" | availableNow=True</code></td></tr>
+<tr><td>foreachBatch</td><td><code>.foreachBatch(lambda b, id: upsert(b))</code></td></tr>
+<tr><td>Auto Loader</td><td><code>spark.readStream.format("cloudFiles").option("cloudFiles.format","json").load(p)</code></td></tr>
+<tr><td>Control</td><td><code>q.status; q.stop(); q.awaitTermination()</code></td></tr>
+</table></div>
+
+<div class="card" style="--c:#16a34a"><h2>Delta &mdash; advanced</h2><table>
+<tr><td>Generated col</td><td><code>id INT, d DATE GENERATED ALWAYS AS (CAST(ts AS DATE))</code></td></tr>
+<tr><td>Identity col</td><td><code>id BIGINT GENERATED ALWAYS AS IDENTITY</code></td></tr>
+<tr><td>Liquid cluster</td><td><code>CREATE TABLE t (...) USING DELTA CLUSTER BY (country)</code></td></tr>
+<tr><td>Deletion vectors</td><td><code>ALTER TABLE t SET TBLPROPERTIES (delta.enableDeletionVectors = true)</code></td></tr>
+<tr><td>Auto optimize</td><td><code>delta.autoOptimize.optimizeWrite = true<br>delta.autoOptimize.autoCompact = true</code></td></tr>
+<tr><td>Compact (API)</td><td><code>tgt.optimize().executeCompaction()<br>tgt.optimize().executeZOrderBy("col")</code></td></tr>
+<tr><td>Optimize subset</td><td><code>OPTIMIZE t WHERE date &gt;= '2024-01-01'</code></td></tr>
+<tr><td>Bulk load</td><td><code>COPY INTO t FROM '/path' FILEFORMAT = PARQUET</code></td></tr>
+<tr><td>Stats</td><td><code>ANALYZE TABLE t COMPUTE STATISTICS FOR ALL COLUMNS</code></td></tr>
+<tr><td>Retention</td><td><code>delta.logRetentionDuration / delta.deletedFileRetentionDuration</code></td></tr>
+</table>
+<div class="tip"><b>SCD2 idea:</b> MERGE with a staged union &mdash; close the old row (<code style="display:inline">is_current=false, end_dt</code>) and insert the new version.</div></div>
+
+<div class="card" style="--c:#ea580c"><h2>Debug, plans &amp; skew</h2><table>
+<tr><td>Plan</td><td><code>df.explain("formatted"); df.explain(True)</code></td></tr>
+<tr><td>Join hints</td><td><code>df.hint("broadcast" | "merge" | "shuffle_hash")</code></td></tr>
+<tr><td>Range part.</td><td><code>df.repartitionByRange(50, "date")</code></td></tr>
+<tr><td>AQE skew</td><td><code>spark.sql.adaptive.skewJoin.enabled = true</code></td></tr>
+<tr><td>AQE coalesce</td><td><code>spark.sql.adaptive.coalescePartitions.enabled = true</code></td></tr>
+<tr><td>Salting</td><td><code>F.concat("key", F.lit("_"), (F.rand()*10).cast("int"))</code></td></tr>
+<tr><td>Checkpoint</td><td><code>spark.sparkContext.setCheckpointDir(p); df.checkpoint()</code></td></tr>
+<tr><td>Skew check</td><td><code>df.groupBy(F.spark_partition_id()).count()</code></td></tr>
+</table></div>
+
+<div class="card wide" style="--c:#ea580c"><h2>Performance patterns, pitfalls &amp; key configs</h2>
+<div class="cols">
+<div><h3>Broadcast join</h3><pre>df1.join(F.broadcast(small_df), "id")
+# one side &lt; 10 MB &rarr; no shuffle</pre>
+<h3>Cache &amp; persist</h3><pre>df.cache()
+df.persist(StorageLevel.MEMORY_AND_DISK)
+df.unpersist()  # free when done</pre></div>
+<div><h3>Common pitfalls</h3><pre>&#10060; .collect() on large df
+&#10060; Python UDFs (use built-ins / pandas UDF)
+&#10060; .count() inside loops
+&#10060; many small files (run OPTIMIZE)
+&#9989; df.limit(100).show()
+&#9989; df.explain()  # check plan
+&#9989; filter early, select only needed cols</pre></div>
+<div><h3>Key Spark configs</h3><pre>spark.sql.shuffle.partitions     200
+spark.sql.autoBroadcastJoinThreshold 10m
+spark.sql.adaptive.enabled       true
+spark.databricks.delta.optimizeWrite.enabled true
+spark.databricks.delta.autoCompact.enabled   true</pre></div>
+</div></div>
+
+</div>
+
+<div class="arch">
+<h1>Spark Architecture, Query Plans &amp; DAG</h1>
+<div class="sub">How your code becomes jobs, stages and tasks &middot; read this page top-left to bottom-right</div>
+<div class="g4">
+
+<div class="card s2" style="--c:#2563eb"><h2>1 &middot; Cluster architecture</h2>
+<svg viewBox="0 0 820 340"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6b7280"/></marker></defs>
+<rect x="10" y="10" width="230" height="250" rx="8" fill="#eef4ff" stroke="#2563eb" stroke-width="2"/>
+<text x="125" y="32" text-anchor="middle" font-size="14" font-weight="700">DRIVER (your app)</text>
+<g fill="#fff" stroke="#93b4f5"><rect x="25" y="45" width="200" height="40" rx="5"/><rect x="25" y="95" width="200" height="40" rx="5"/><rect x="25" y="145" width="200" height="40" rx="5"/><rect x="25" y="195" width="200" height="40" rx="5"/></g>
+<g font-size="12" text-anchor="middle"><text x="125" y="70">SparkSession &middot; your code</text><text x="125" y="120">Catalyst &rarr; physical plan</text><text x="125" y="170">DAG Scheduler &rarr; stages</text><text x="125" y="220">Task Scheduler &rarr; tasks</text></g>
+<rect x="300" y="95" width="150" height="90" rx="8" fill="#fff7e6" stroke="#b45309" stroke-width="2"/>
+<g text-anchor="middle"><text x="375" y="120" font-size="13" font-weight="700">CLUSTER MANAGER</text><text x="375" y="140" font-size="11">YARN &middot; K8s &middot; Standalone</text><text x="375" y="156" font-size="11">Databricks</text><text x="375" y="175" font-size="10" fill="#6b7280">gives CPU + RAM</text></g>
+<g stroke="#6b7280" stroke-width="1.6" fill="none" marker-end="url(#ar)"><path d="M240 140H298"/><path d="M450 140L528 47"/><path d="M450 140L528 132"/><path d="M450 140L528 217"/></g>
+<text x="269" y="130" text-anchor="middle" font-size="11">&#9312;</text>
+<g id="ex"><rect x="530" y="10" width="280" height="75" rx="8" fill="#ecfdf3" stroke="#16a34a" stroke-width="1.5"/><text x="545" y="28" font-size="12" font-weight="700">Worker &middot; Executor 1 (JVM)</text>
+<g fill="#fff" stroke="#86c9a1"><rect x="545" y="38" width="50" height="26" rx="4"/><rect x="603" y="38" width="50" height="26" rx="4"/><rect x="661" y="38" width="50" height="26" rx="4"/><rect x="719" y="38" width="80" height="26" rx="4"/></g><g font-size="11" text-anchor="middle"><text x="570" y="55">Task</text><text x="628" y="55">Task</text><text x="686" y="55">Task</text><text x="759" y="55">cache/shuffle</text></g></g>
+<rect x="530" y="95" width="280" height="75" rx="8" fill="#ecfdf3" stroke="#16a34a" stroke-width="1.5"/><text x="545" y="113" font-size="12" font-weight="700">Worker &middot; Executor 2</text>
+<rect x="530" y="180" width="280" height="75" rx="8" fill="#ecfdf3" stroke="#16a34a" stroke-width="1.5"/><text x="545" y="198" font-size="12" font-weight="700">Worker &middot; Executor N</text>
+<g fill="#fff" stroke="#86c9a1"><rect x="545" y="123" width="50" height="26" rx="4"/><rect x="603" y="123" width="50" height="26" rx="4"/><rect x="661" y="123" width="50" height="26" rx="4"/><rect x="719" y="123" width="80" height="26" rx="4"/><rect x="545" y="208" width="50" height="26" rx="4"/><rect x="603" y="208" width="50" height="26" rx="4"/><rect x="661" y="208" width="50" height="26" rx="4"/><rect x="719" y="208" width="80" height="26" rx="4"/></g>
+<path d="M125 260V277H670V257" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+<text x="400" y="271" text-anchor="middle" font-size="11">&#9313; driver sends tasks straight to executors; results &amp; metrics come back</text>
+<rect x="10" y="290" width="800" height="40" rx="8" fill="#ecfdf3" stroke="#16a34a" stroke-width="1.5"/><text x="410" y="315" text-anchor="middle" font-size="13" font-weight="600">STORAGE &middot; Delta / Parquet on S3 &middot; ADLS &middot; GCS &middot; HDFS (executors read &amp; write here in parallel)</text></svg>
+<p class="note"><b>Driver</b> = brain (plans, schedules; never put big data here &rarr; avoid <code style="display:inline">collect()</code>). <b>Executors</b> = muscle (each core runs one task at a time). <b>One task = one partition.</b></p></div>
+
+<div class="card s2" style="--c:#7c3aed"><h2>2 &middot; Execution hierarchy</h2>
+<table>
+<tr><td><b>Application</b></td><td>Your whole Spark program / notebook session. Has one driver and a fixed or dynamic set of executors.</td></tr>
+<tr><td><b>Job</b></td><td>Created by every <b>action</b> (<code style="display:inline">show, count, collect, write, save</code>). 3 actions = 3 jobs.</td></tr>
+<tr><td><b>Stage</b></td><td>A job is cut into stages at every <b>shuffle</b> (wide transformation). Narrow steps (filter, select, map) are pipelined inside one stage.</td></tr>
+<tr><td><b>Task</b></td><td>Smallest unit: one stage &times; one partition. 200 partitions &rarr; 200 tasks, run in parallel up to (executors &times; cores).</td></tr>
+</table>
+<pre>Application &rarr; Job (per action) &rarr; Stage (per shuffle) &rarr; Task (per partition)</pre>
+<table>
+<tr><td><b>Transformations</b> (lazy)</td><td><code>select filter withColumn join groupBy orderBy union distinct repartition</code></td></tr>
+<tr><td><b>Actions</b> (run it)</td><td><code>show count collect take first write save toPandas foreach</code></td></tr>
+<tr><td><b>Narrow</b> (no shuffle)</td><td><code>select filter withColumn map union coalesce</code> &mdash; each output partition needs only one input partition</td></tr>
+<tr><td><b>Wide</b> (shuffle)</td><td><code>groupBy join(non-broadcast) distinct orderBy repartition</code> &mdash; data moves across the network; <b>expensive</b></td></tr>
+</table></div>
+
+<div class="card s4" style="--c:#ea580c"><h2>3 &middot; How your code becomes a plan (Catalyst optimizer)</h2>
+<div class="flow"><div><b>Your code</b><br>DataFrame / SQL</div><i>&rarr;</i><div><b>Unresolved logical plan</b><br>names not checked yet</div><i>&rarr;</i><div><b>Analysis</b><br>catalog resolves tables, columns, types</div><i>&rarr;</i><div><b>Logical optimization</b><br>predicate pushdown, column pruning, constant folding, join reorder</div><i>&rarr;</i><div><b>Physical planning</b><br>picks join type, scan, aggregate strategy (cost based)</div><i>&rarr;</i><div><b>Codegen (Tungsten)</b><br>whole-stage Java bytecode</div><i>&rarr;</i><div><b>RDD DAG</b><br>stages &rarr; tasks on executors</div><i>&rarr;</i><div><b>AQE at runtime</b><br>re-plans using real shuffle stats</div></div>
+<p class="note">Nothing runs until an action. Spark first builds the whole plan, optimizes it as one unit (so your filter written <i>after</i> a join can still be pushed down to the scan), then executes. Use <code style="display:inline">df.explain("formatted")</code> to see it.</p></div>
+
+<div class="card s2" style="--c:#dc2626"><h2>4 &middot; DAG example &mdash; one action, 3 stages</h2>
+<pre>res = (spark.read.format("delta").load(p)
+  .filter("status = 'OK'")                      # narrow
+  .groupBy("country").agg(F.sum("amt").alias("t"))  # wide #1
+  .orderBy(F.col("t").desc()))                  # wide #2
+res.show()   # ACTION &rarr; 1 job</pre>
+<svg viewBox="0 0 820 215"><g fill="#fff" stroke="#9ca3af"><rect x="10" y="40" width="210" height="150" rx="8" fill="#eef4ff" stroke="#2563eb" stroke-width="2"/><rect x="305" y="40" width="210" height="150" rx="8" fill="#fff7e6" stroke="#b45309" stroke-width="2"/><rect x="600" y="40" width="210" height="150" rx="8" fill="#ecfdf3" stroke="#16a34a" stroke-width="2"/>
+<rect x="25" y="75" width="180" height="28" rx="4"/><rect x="25" y="110" width="180" height="28" rx="4"/><rect x="25" y="145" width="180" height="28" rx="4"/><rect x="320" y="95" width="180" height="34" rx="4"/><rect x="320" y="137" width="180" height="34" rx="4"/><rect x="615" y="95" width="180" height="34" rx="4"/><rect x="615" y="137" width="180" height="34" rx="4"/></g>
+<g font-size="12" text-anchor="middle"><text x="115" y="30" font-weight="700">STAGE 0 &middot; one task / file split</text><text x="410" y="30" font-weight="700">STAGE 1 &middot; 200 tasks</text><text x="705" y="30" font-weight="700">STAGE 2 &middot; 200 tasks</text>
+<text x="115" y="94">FileScan (read)</text><text x="115" y="129">Filter status='OK'</text><text x="115" y="164">partial_sum(amt)</text>
+<text x="410" y="116">shuffle read by country</text><text x="410" y="158">final sum &rarr; t</text>
+<text x="705" y="116">shuffle read by range(t)</text><text x="705" y="158">Sort &rarr; show()</text></g>
+<g stroke="#6b7280" stroke-width="2" marker-end="url(#ar)"><path d="M220 115H302"/><path d="M515 115H597"/></g>
+<g font-size="11" text-anchor="middle"><text x="261" y="100">Exchange</text><text x="261" y="212" fill="#6b7280">shuffle #1</text><text x="556" y="100">Exchange</text><text x="556" y="212" fill="#6b7280">shuffle #2</text></g></svg>
+<p class="note">Each arrow across stages = <b>shuffle</b>: map side writes files to local disk, next stage fetches them over the network. Stage N+1 cannot start until Stage N finishes. Fewer shuffles = faster job.</p></div>
+
+<div class="card s2" style="--c:#0d9488"><h2>5 &middot; Read <code style="display:inline">explain()</code> bottom &rarr; top</h2>
+<pre>== Physical Plan ==
+AdaptiveSparkPlan                                 # AQE can re-plan at runtime
++- Sort [t DESC]                                  # (6) final sort
+   +- Exchange rangepartitioning(t DESC, 200)     # shuffle #2 = stage boundary
+      +- HashAggregate(keys=[country], sum(amt))  # (4) final aggregate
+         +- Exchange hashpartitioning(country,200)# shuffle #1 = stage boundary
+            +- HashAggregate(keys=[country], partial_sum(amt)) # (2) map-side
+               +- Filter (status = OK)            # (1b) row filter
+                  +- FileScan delta [country,amt,status]
+                     PushedFilters: [EqualTo(status,OK)]  # (1a) skips files</pre>
+<table>
+<tr><td>Count <code style="display:inline">Exchange</code></td><td>= number of shuffles = stages &minus; 1</td></tr>
+<tr><td>Good signs</td><td><code>PushedFilters</code> filled, <code>ReadSchema</code> only needed columns, <code>BroadcastHashJoin</code>, <code>PartitionFilters</code></td></tr>
+<tr><td>Red flags</td><td><code>CartesianProduct</code>, <code>BroadcastNestedLoopJoin</code>, huge <code>Exchange</code>, <code>BatchEvalPython</code> (Python UDF), full scan with empty PushedFilters</td></tr>
+</table></div>
+
+<div class="card" style="--c:#4f46e5"><h2>6 &middot; Join strategies</h2><table>
+<tr><td>Broadcast hash</td><td>small side &lt; ~10 MB copied to every executor. <b>No shuffle</b>. Fastest.</td></tr>
+<tr><td>Shuffle hash</td><td>both sides shuffled, hash table on smaller. Medium data.</td></tr>
+<tr><td>Sort-merge</td><td>default for two big tables. Shuffle + sort both sides. Needs equality keys.</td></tr>
+<tr><td>Nested loop / cartesian</td><td>no equality key (<code>a &gt; b</code>). Very slow; avoid.</td></tr>
+</table>
+<div class="tip">AQE can switch sort-merge &rarr; broadcast at runtime and split skewed partitions.</div></div>
+
+<div class="card" style="--c:#b45309"><h2>7 &middot; Memory &amp; sizing</h2><table>
+<tr><td>Executor memory</td><td><code>spark.executor.memory</code> + <code>memoryOverhead</code> (max 384 MB or 10%)</td></tr>
+<tr><td>Unified region</td><td>60% of (heap &minus; 300 MB), shared by <b>execution</b> (joins, sorts, shuffles) and <b>storage</b> (cache). Rest = user objects.</td></tr>
+<tr><td>Cores</td><td>~4&ndash;5 per executor; 1 core = 1 task at a time</td></tr>
+<tr><td>Partitions</td><td>~2&ndash;3 &times; total cores; ~128 MB each</td></tr>
+<tr><td>Spill</td><td>not enough memory &rarr; data written to disk (slow). Fix: more partitions or memory.</td></tr>
+<tr><td>Scale</td><td><code>spark.dynamicAllocation.enabled = true</code></td></tr>
+</table></div>
+
+<div class="card s2" style="--c:#16a34a"><h2>8 &middot; Spark UI &mdash; where to look</h2><table>
+<tr><td><b>Jobs</b></td><td>one row per action; click for the stage DAG visual. Failed jobs show up red.</td></tr>
+<tr><td><b>Stages</b></td><td>task summary: compare <b>min / median / max</b> duration &mdash; a huge max = <b>data skew</b>. Check Shuffle Read/Write size and <b>Spill</b>.</td></tr>
+<tr><td><b>SQL / DataFrame</b></td><td>the physical plan drawn as a graph with row counts per operator &mdash; find where rows explode or filters fail to push down.</td></tr>
+<tr><td><b>Storage</b></td><td>what is cached, size, % in memory</td></tr>
+<tr><td><b>Executors</b></td><td>GC time (&gt;10% of task time = memory pressure), failed tasks, lost executors</td></tr>
+</table></div>
+
+<div class="card s2" style="--c:#be185d"><h2>9 &middot; Troubleshooting map</h2><table>
+<tr><td>One task much slower than the rest</td><td>Skew &rarr; salting, AQE skew join, filter null/hot keys</td></tr>
+<tr><td>OutOfMemory on driver</td><td><code>collect()</code>/<code>toPandas()</code> on big data; large broadcast &rarr; use <code>limit</code>, write out instead</td></tr>
+<tr><td>OutOfMemory on executor</td><td>fewer cores per executor, more partitions, raise <code>memoryOverhead</code></td></tr>
+<tr><td>Too many tiny tasks / files</td><td>lower <code>shuffle.partitions</code>, <code>coalesce</code> before write, <code>OPTIMIZE</code></td></tr>
+<tr><td>Same data recomputed</td><td>each action re-runs the lineage &rarr; <code>cache()</code> reused DataFrames</td></tr>
+<tr><td>Slow Python steps</td><td>UDF serialization &rarr; use built-in functions or pandas UDF</td></tr>
+</table></div>
+
+</div></div></body></html>
