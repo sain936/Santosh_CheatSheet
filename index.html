@@ -36,8 +36,19 @@ td{font-size:8.8pt}code,pre{font-size:8.3pt}.tip,.warn{font-size:8.5pt}.cols h3{
 svg{width:100%;height:auto;display:block}svg text{font-family:-apple-system,"Segoe UI",Arial,sans-serif;fill:#1f2937}
 .flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}.flow div{border:1px solid #c7d2fe;background:#eef2ff;border-radius:6px;padding:5px 8px;font-size:11px;line-height:1.35}.flow i{font-style:normal;color:#9ca3af}
 .note{font-size:11.5px;color:#374151;line-height:1.5;margin:6px 0 0}
+.pdf-export{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 20px;padding:12px 16px;background:#fff;border:1px solid #d1d5db;border-radius:8px}
+.pdf-export p{margin:0;color:#4b5563;font-size:13px}
+.pdf-export button{flex:none;border:0;border-radius:6px;background:#2563eb;color:#fff;padding:10px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.pdf-export button:hover{background:#1d4ed8}
+.pdf-export button:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+@media(max-width:540px){.pdf-export{align-items:stretch;flex-direction:column}.pdf-export button{width:100%}}
 @media print{.arch{break-before:page;page-break-before:always;margin-top:0}.flow div,.note{font-size:8.6pt}}
+@media print{.pdf-export{display:none!important}}
 </style></head><body>
+<div class="pdf-export">
+<p>Export a print-ready A3 landscape copy. In the print dialog, choose <b>Save as PDF</b>.</p>
+<button type="button" onclick="window.print()">Export A3 PDF</button>
+</div>
 <h1>PySpark + Delta Lake</h1>
 <div class="sub">Complete transformation, I/O &amp; optimization cheat sheet &middot; assumes <code style="display:inline">from pyspark.sql import functions as F</code> and <code style="display:inline">from pyspark.sql.window import Window</code></div>
 <div class="grid">
