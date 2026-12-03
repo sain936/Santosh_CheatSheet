@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PySpark + Delta Lake Cheat Sheet</title>
+<title>PySpark · Delta · Databricks · SQL · Python Cheat Sheet</title>
 <style>
 :root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box}
@@ -36,19 +36,8 @@ td{font-size:8.8pt}code,pre{font-size:8.3pt}.tip,.warn{font-size:8.5pt}.cols h3{
 svg{width:100%;height:auto;display:block}svg text{font-family:-apple-system,"Segoe UI",Arial,sans-serif;fill:#1f2937}
 .flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}.flow div{border:1px solid #c7d2fe;background:#eef2ff;border-radius:6px;padding:5px 8px;font-size:11px;line-height:1.35}.flow i{font-style:normal;color:#9ca3af}
 .note{font-size:11.5px;color:#374151;line-height:1.5;margin:6px 0 0}
-.pdf-export{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 20px;padding:12px 16px;background:#fff;border:1px solid #d1d5db;border-radius:8px}
-.pdf-export p{margin:0;color:#4b5563;font-size:13px}
-.pdf-export button{flex:none;border:0;border-radius:6px;background:#2563eb;color:#fff;padding:10px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
-.pdf-export button:hover{background:#1d4ed8}
-.pdf-export button:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
-@media(max-width:540px){.pdf-export{align-items:stretch;flex-direction:column}.pdf-export button{width:100%}}
 @media print{.arch{break-before:page;page-break-before:always;margin-top:0}.flow div,.note{font-size:8.6pt}}
-@media print{.pdf-export{display:none!important}}
 </style></head><body>
-<div class="pdf-export">
-<p>Export a print-ready A3 landscape copy. In the print dialog, choose <b>Save as PDF</b>.</p>
-<button type="button" onclick="window.print()">Export A3 PDF</button>
-</div>
 <h1>PySpark + Delta Lake</h1>
 <div class="sub">Complete transformation, I/O &amp; optimization cheat sheet &middot; assumes <code style="display:inline">from pyspark.sql import functions as F</code> and <code style="display:inline">from pyspark.sql.window import Window</code></div>
 <div class="grid">
@@ -505,5 +494,358 @@ AdaptiveSparkPlan                                 # AQE can re-plan at runtime
 <tr><td>Same data recomputed</td><td>each action re-runs the lineage &rarr; <code>cache()</code> reused DataFrames</td></tr>
 <tr><td>Slow Python steps</td><td>UDF serialization &rarr; use built-in functions or pandas UDF</td></tr>
 </table></div>
+
+</div></div>
+
+<div class="arch"><h1>Databricks, Unity Catalog &amp; ML</h1><div class="sub">Workspace, governance, pipelines, jobs, MLflow &amp; MLlib</div><div class="g4">
+
+<div class="card" style="--c:#dc2626"><h2>Notebook magics &amp; built-ins</h2><table>
+<tr><td>Languages<td><code>%python %sql %scala %r %sh %md</code>
+<tr><td>Run notebook<td><code>%run ./other_nb</code>
+<tr><td>Files<td><code>%fs ls /Volumes/c/s/v</code>
+<tr><td>Libraries<td><code>%pip install pkg</code> then <code>dbutils.library.restartPython()</code>
+<tr><td>Show<td><code>display(df); displayHTML(html)</code>
+<tr><td>Preloaded<td><code>spark, sc, dbutils, display</code>
+</table></div>
+
+<div class="card" style="--c:#ea580c"><h2>dbutils</h2><table>
+<tr><td>Files<td><code>dbutils.fs.ls(p) cp mv mkdirs head rm(p, True)</code>
+<tr><td>Widgets<td><code>dbutils.widgets.text("env","dev")<br>dbutils.widgets.get("env")</code>
+<tr><td>Dropdown<td><code>dbutils.widgets.dropdown("m","a",["a","b"])</code>
+<tr><td>Secrets<td><code>dbutils.secrets.get("scope","key")</code>
+<tr><td>Chain nb<td><code>dbutils.notebook.run("path", 600, {"k":"v"})<br>dbutils.notebook.exit("done")</code>
+<tr><td>Task values<td><code>dbutils.jobs.taskValues.set("k", v)<br>.get(taskKey="t", key="k")</code>
+</table></div>
+
+<div class="card s2" style="--c:#7c3aed"><h2>Unity Catalog</h2><table>
+<tr><td>Namespace<td><code>catalog.schema.table</code> &middot; <code>USE CATALOG c; USE SCHEMA s;</code>
+<tr><td>Create<td><code>CREATE CATALOG IF NOT EXISTS c; CREATE SCHEMA IF NOT EXISTS c.s;</code>
+<tr><td>Grant<td><code>GRANT SELECT ON TABLE c.s.t TO `group`; REVOKE ...; SHOW GRANTS ON TABLE c.s.t</code> (also needs USE CATALOG / USE SCHEMA)
+<tr><td>Volumes<td><code>/Volumes/catalog/schema/volume/file</code> &middot; <code>CREATE VOLUME c.s.v</code>
+<tr><td>Managed vs external<td>Managed: UC owns storage, DROP deletes data. External: <code>LOCATION</code> via external location + storage credential.
+<tr><td>Discover<td><code>SHOW CATALOGS / SCHEMAS / TABLES; SELECT * FROM system.information_schema.tables</code>
+<tr><td>Governance<td>row filters, column masks, tags, lineage, <code>COMMENT ON TABLE t IS '...'</code>
+<tr><td>Python<td><code>spark.table("c.s.t")</code>
+</table></div>
+
+<div class="card s2" style="--c:#16a34a"><h2>Lakeflow / Delta Live Tables</h2>
+<pre>import dlt
+@dlt.table
+@dlt.expect_or_drop("valid_id", "id IS NOT NULL")
+def silver():
+    return dlt.read_stream("bronze").select("id", "amt")</pre>
+<pre>CREATE OR REFRESH STREAMING TABLE bronze AS
+SELECT * FROM STREAM read_files('/Volumes/c/s/v/', format =&gt; 'json');</pre>
+<table><tr><td>Expectations<td><code>expect</code> (log) &middot; <code>expect_or_drop</code> &middot; <code>expect_or_fail</code>
+<tr><td>Types<td>streaming table (append sources), materialized view (batch aggregates)</table>
+<div class="note">DLT is now part of Lakeflow Declarative Pipelines; decorator and import names vary by runtime version, so check your docs.</div></div>
+
+<div class="card s2" style="--c:#0891b2"><h2>Auto Loader &amp; medallion</h2>
+<pre>(spark.readStream.format("cloudFiles")
+  .option("cloudFiles.format", "json")
+  .option("cloudFiles.schemaLocation", sl)
+  .load(src)
+  .writeStream.option("checkpointLocation", cp)
+  .trigger(availableNow=True).toTable("c.s.bronze"))</pre><table>
+<tr><td>Schema evolution<td><code>cloudFiles.schemaEvolutionMode</code> = addNewColumns | rescue | failOnNewColumns | none
+<tr><td>SQL ingest<td><code>read_files(path, format =&gt; 'csv')</code> &middot; <code>COPY INTO t FROM path</code>
+<tr><td>Medallion<td><b>Bronze</b> raw &rarr; <b>Silver</b> cleaned, deduped &rarr; <b>Gold</b> aggregates for BI</table></div>
+
+<div class="card s2" style="--c:#b45309"><h2>Jobs, CLI &amp; bundles</h2><table>
+<tr><td>Job<td>tasks (notebook, Python, SQL, pipeline, dbt) with dependencies; parameters via widgets; pass values with taskValues
+<tr><td>Compute<td>job cluster (cheap, per run) vs all-purpose (interactive) vs serverless
+<tr><td>Controls<td>retries, timeout, cron schedule, alerts, repair run, run now
+<tr><td>CLI<td><code>databricks jobs run-now &lt;id&gt;; databricks fs ls dbfs:/; databricks workspace export</code>
+<tr><td>Bundles<td><code>databricks bundle validate; databricks bundle deploy -t dev; databricks bundle run &lt;job&gt;</code>
+<tr><td>Git folders<td>clone, branch, commit and push from the workspace
+</table></div>
+
+<div class="card s2" style="--c:#be185d"><h2>Compute &amp; runtime</h2><table>
+<tr><td>All-purpose<td>interactive development &middot; <b>Job compute</b>: scheduled runs
+<tr><td>SQL warehouse<td>BI and SQL (Pro / Serverless) &middot; <b>Serverless</b>: no cluster management, fast start
+<tr><td>Photon<td>vectorized engine; faster SQL and Delta workloads
+<tr><td>Runtime<td>pick an LTS version for production
+<tr><td>Scaling<td>autoscaling min/max workers, spot with fallback, auto-termination minutes
+<tr><td>Governance<td>cluster policies, pools, init scripts, access modes (standard / dedicated)
+</table></div>
+
+<div class="card s2" style="--c:#4f46e5"><h2>MLflow</h2>
+<pre>import mlflow
+mlflow.autolog()
+with mlflow.start_run():
+    mlflow.log_param("lr", 0.1)
+    mlflow.log_metric("auc", 0.91)
+    mlflow.sklearn.log_model(model, "model")</pre><table>
+<tr><td>Registry<td><code>mlflow.set_registry_uri("databricks-uc")<br>mlflow.register_model("runs:/&lt;id&gt;/model", "c.s.model")</code>
+<tr><td>Load<td><code>mlflow.pyfunc.load_model("models:/c.s.model@champion")</code>
+<tr><td>Batch score<td><code>udf = mlflow.pyfunc.spark_udf(spark, "models:/c.s.model@champion")</code></table></div>
+
+<div class="card s2" style="--c:#65a30d"><h2>Spark MLlib</h2>
+<pre>from pyspark.ml import Pipeline
+from pyspark.ml.feature import StringIndexer, VectorAssembler
+from pyspark.ml.classification import LogisticRegression
+p = Pipeline(stages=[
+  StringIndexer(inputCol="c", outputCol="ci"),
+  VectorAssembler(inputCols=["ci","x"], outputCol="features"),
+  LogisticRegression(labelCol="y")])
+m = p.fit(train); pred = m.transform(test)</pre><table>
+<tr><td>Evaluate<td><code>BinaryClassificationEvaluator(labelCol="y").evaluate(pred)</code>
+<tr><td>Tune<td><code>ParamGridBuilder()</code> + <code>CrossValidator(estimator=p, ...)</code>
+<tr><td>Save<td><code>m.write().overwrite().save(path)</code></table></div>
+
+</div></div>
+
+<div class="arch"><h1>SQL (Spark SQL / Databricks SQL)</h1><div class="sub">Queries, joins, windows, DDL/DML and common patterns</div><div class="g4">
+
+<div class="card s2" style="--c:#2563eb"><h2>Query anatomy</h2>
+<pre>SELECT DISTINCT cols, agg(x)
+FROM t JOIN u ON t.id = u.id
+WHERE cond  GROUP BY cols  HAVING agg_cond
+QUALIFY window_cond
+ORDER BY c DESC  LIMIT n</pre>
+<p class="note"><b>Logical order:</b> FROM/JOIN &rarr; WHERE &rarr; GROUP BY &rarr; HAVING &rarr; window &rarr; QUALIFY &rarr; SELECT &rarr; DISTINCT &rarr; ORDER BY &rarr; LIMIT. Select aliases work in ORDER BY, not in WHERE.</p></div>
+
+<div class="card" style="--c:#0d9488"><h2>Filters &amp; conditionals</h2><table>
+<tr><td>Range / set<td><code>a BETWEEN 1 AND 10; c IN ('x','y')</code>
+<tr><td>Pattern<td><code>LIKE 'a%'; ILIKE; RLIKE '^a.*z$'</code>
+<tr><td>Nulls<td><code>IS NULL; IS NOT NULL; a &lt;=&gt; b</code>
+<tr><td>CASE<td><code>CASE WHEN x&gt;0 THEN 'pos' ELSE 'neg' END</code>
+<tr><td>Defaults<td><code>COALESCE(a,b,0); NULLIF(a,0); IF(c,a,b)</code>
+<tr><td>Safe cast<td><code>try_cast(x AS INT); x::INT</code>
+</table></div>
+
+<div class="card" style="--c:#dc2626"><h2>Joins &amp; set ops</h2><table>
+<tr><td>Join<td><code>INNER | LEFT | RIGHT | FULL JOIN u ON ... | USING (id)</code>
+<tr><td>Exists<td><code>LEFT SEMI JOIN</code> / <code>LEFT ANTI JOIN</code>
+<tr><td>Cross / self<td><code>CROSS JOIN u; FROM emp e JOIN emp m ON e.mgr=m.id</code>
+<tr><td>Sets<td><code>UNION ALL (keeps dups); UNION; INTERSECT; EXCEPT</code>
+</table><div class="warn"><code style="display:inline">NOT IN</code> with NULLs returns nothing. Use <code style="display:inline">NOT EXISTS</code> or <code style="display:inline">LEFT ANTI JOIN</code>.</div></div>
+
+<div class="card" style="--c:#7c3aed"><h2>Aggregation</h2><table>
+<tr><td>Basics<td><code>COUNT(*); COUNT(DISTINCT c); SUM AVG MIN MAX</code>
+<tr><td>Conditional<td><code>SUM(x) FILTER (WHERE s='OK')</code>
+<tr><td>Subtotals<td><code>GROUP BY ROLLUP(a,b) | CUBE(a,b) | GROUPING SETS ((a),(b))</code>
+<tr><td>Group all<td><code>GROUP BY ALL</code>
+<tr><td>Others<td><code>collect_list(x); percentile_approx(x,0.5); max_by(a,b)</code>
+</table></div>
+
+<div class="card s2" style="--c:#ea580c"><h2>Window functions</h2><table>
+<tr><td>Row number<td><code>ROW_NUMBER() OVER (PARTITION BY d ORDER BY s DESC)</code>
+<tr><td>Ranks<td><code>RANK() | DENSE_RANK() | NTILE(4) | PERCENT_RANK()</code>
+<tr><td>Neighbours<td><code>LAG(x,1) OVER (...) | LEAD(x,1) OVER (...)</code>
+<tr><td>Running total<td><code>SUM(x) OVER (ORDER BY d ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)</code>
+<tr><td>Edges<td><code>FIRST_VALUE(x) OVER (...) | LAST_VALUE(x) OVER (...)</code>
+<tr><td>Filter on window<td><code>QUALIFY ROW_NUMBER() OVER (PARTITION BY k ORDER BY ts DESC) = 1</code>
+</table></div>
+
+<div class="card" style="--c:#0891b2"><h2>CTEs &amp; subqueries</h2><table>
+<tr><td>CTE<td><code>WITH a AS (...), b AS (SELECT * FROM a) SELECT * FROM b</code>
+<tr><td>IN / EXISTS<td><code>WHERE id IN (SELECT id FROM u)<br>WHERE EXISTS (SELECT 1 FROM u WHERE u.id=t.id)</code>
+<tr><td>Scalar<td><code>SELECT (SELECT max(x) FROM u)</code>
+<tr><td>Derived<td><code>FROM (SELECT ...) AS s</code>
+<tr><td>Explode<td><code>LATERAL VIEW explode(arr) e AS x</code>
+</table></div>
+
+<div class="card s2" style="--c:#16a34a"><h2>DDL &amp; DML</h2><table>
+<tr><td>Create<td><code>CREATE TABLE t (id INT, n STRING) USING DELTA PARTITIONED BY (d)</code>
+<tr><td>CTAS<td><code>CREATE OR REPLACE TABLE t AS SELECT ...</code>
+<tr><td>View<td><code>CREATE OR REPLACE [TEMP] VIEW v AS SELECT ...</code>
+<tr><td>Alter<td><code>ALTER TABLE t ADD COLUMNS (c INT) | RENAME TO t2 | DROP COLUMN c</code>
+<tr><td>Insert<td><code>INSERT INTO t VALUES (1,'a'); INSERT OVERWRITE t SELECT ...</code>
+<tr><td>Update / delete<td><code>UPDATE t SET c=1 WHERE ...; DELETE FROM t WHERE ...</code>
+<tr><td>Upsert<td><code>MERGE INTO t USING s ON t.id=s.id WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *</code>
+<tr><td>Drop<td><code>TRUNCATE TABLE t; DROP TABLE IF EXISTS t</code>
+<tr><td>Inspect<td><code>SHOW TABLES; DESCRIBE EXTENDED t; DESCRIBE HISTORY t</code>
+</table></div>
+
+<div class="card" style="--c:#be185d"><h2>Functions</h2><table>
+<tr><td>String<td><code>concat_ws('-',a,b); substring(s,1,3); regexp_replace(s,'\\d','')<br>split(s,',')[0]; trim(s)</code>
+<tr><td>Date<td><code>date_add(d,7); datediff(e,s); date_trunc('month',ts)<br>to_date(s,'yyyy-MM-dd'); extract(YEAR FROM d)</code>
+<tr><td>Complex<td><code>explode(arr); arr[0]; s.field; m['k']<br>from_json(j,'a INT'); to_json(struct(*))</code>
+<tr><td>Pivot<td><code>PIVOT (SUM(v) FOR c IN ('a','b'))</code>
+<tr><td>Math<td><code>round(x,2); ceil; floor; abs; mod(a,b)</code>
+</table></div>
+
+<div class="card s2" style="--c:#4f46e5"><h2>Common patterns</h2><table>
+<tr><td>Latest per key<td><code>SELECT * FROM t QUALIFY ROW_NUMBER() OVER (PARTITION BY id ORDER BY ts DESC) = 1</code>
+<tr><td>Find duplicates<td><code>SELECT k, COUNT(*) FROM t GROUP BY k HAVING COUNT(*) &gt; 1</code>
+<tr><td>Top-N per group<td><code>QUALIFY DENSE_RANK() OVER (PARTITION BY g ORDER BY v DESC) &lt;= 3</code>
+<tr><td>Percent of total<td><code>v / SUM(v) OVER ()</code>
+<tr><td>Period change<td><code>v - LAG(v) OVER (ORDER BY month)</code>
+<tr><td>Missing rows<td><code>FROM a LEFT ANTI JOIN b ON a.id = b.id</code>
+<tr><td>Hint / plan<td><code>SELECT /*+ BROADCAST(u) */ ...; EXPLAIN FORMATTED SELECT ...</code>
+</table></div>
+
+</div></div>
+
+<div class="arch"><h1>Python for data work</h1><div class="sub">Core language, standard library, pandas and the PySpark bridge</div><div class="g4">
+
+<div class="card" style="--c:#2563eb"><h2>Types &amp; strings</h2><table>
+<tr><td>Types<td><code>int float str bool None; list [] tuple () dict {} set {}</code>
+<tr><td>Check<td><code>type(x); isinstance(x,int); len(x)</code>
+<tr><td>Format<td><code>f"{name}: {x:.2f} {n:,}"</code>
+<tr><td>Methods<td><code>s.split(",") ",".join(l) s.strip() s.replace(a,b) s.lower() s.startswith("a")</code>
+<tr><td>Slicing<td><code>l[1:3]  l[::-1]  l[-1]</code>
+<tr><td>Unpack<td><code>a, b = b, a;  first, *rest = l</code>
+<tr><td>Regex<td><code>re.sub(r"\d+","",s); re.findall(p,s); re.match(p,s)</code>
+</table></div>
+
+<div class="card" style="--c:#0d9488"><h2>Collections &amp; comprehensions</h2><table>
+<tr><td>Comprehension<td><code>[x*2 for x in l if x&gt;0]<br>{k:v for k,v in d.items()}</code>
+<tr><td>Sort<td><code>sorted(l, key=lambda x: x[1], reverse=True)</code>
+<tr><td>Iterate<td><code>enumerate(l) zip(a,b) map filter any all sum min max</code>
+<tr><td>Dict<td><code>d.get("k",0) d.items() d.setdefault(k,[]) d | d2</code>
+<tr><td>Counting<td><code>from collections import Counter, defaultdict</code>
+<tr><td>List ops<td><code>l.append extend pop remove;  set ops: | &amp; -</code>
+</table></div>
+
+<div class="card" style="--c:#ea580c"><h2>Functions, flow &amp; errors</h2><table>
+<tr><td>Function<td><code>def f(a, b=1, *args, **kw): return a+b</code>
+<tr><td>Lambda<td><code>lambda x: x+1</code>
+<tr><td>Loops<td><code>for i in range(n) | while c | break | continue</code>
+<tr><td>Errors<td><code>try: ... except ValueError as e: ... else: ... finally: ...<br>raise ValueError("msg")</code>
+<tr><td>Context<td><code>with open(p) as f: ...</code>
+<tr><td>Generator<td><code>def gen(): yield x</code>
+<tr><td>Hints<td><code>def f(x: int) -&gt; str</code>
+</table></div>
+
+<div class="card" style="--c:#7c3aed"><h2>Files, JSON &amp; stdlib</h2><table>
+<tr><td>Files<td><code>open(p,"r") .read() .readlines();  modes "w" "a"</code>
+<tr><td>JSON<td><code>json.load(f) json.dump(o,f) json.loads(s) json.dumps(o, indent=2)</code>
+<tr><td>CSV<td><code>csv.DictReader(f); csv.writer(f)</code>
+<tr><td>Paths<td><code>from pathlib import Path; Path(p).exists(); Path(d).glob("*.csv")</code>
+<tr><td>Dates<td><code>from datetime import datetime, timedelta<br>datetime.now().strftime("%Y-%m-%d"); datetime.strptime(s,"%Y-%m-%d")</code>
+<tr><td>Other<td><code>os.environ.get("X"); logging.basicConfig(level=logging.INFO); requests.get(url).json()</code>
+</table></div>
+
+<div class="card" style="--c:#be185d"><h2>Classes, modules &amp; env</h2><table>
+<tr><td>Class<td><code>class A:  def __init__(self,x): self.x=x</code>
+<tr><td>Dataclass<td><code>@dataclass  class P: x:int; y:int=0</code>
+<tr><td>Decorators<td><code>@property @staticmethod @classmethod</code>
+<tr><td>Inherit<td><code>class B(A): super().__init__(x)</code>
+<tr><td>Modules<td><code>import x; from x import y;  if __name__ == "__main__": main()</code>
+<tr><td>Env<td><code>python -m venv .venv; pip install -r requirements.txt; pytest</code>
+</table></div>
+
+<div class="card s2" style="--c:#65a30d"><h2>Pandas &amp; the PySpark bridge</h2><table>
+<tr><td>Inspect<td><code>pd.read_csv(p); df.head(); df.info(); df.describe(); df.shape</code>
+<tr><td>Select<td><code>df[df.a&gt;1]; df.loc[r,"c"]; df.iloc[0:5]</code>
+<tr><td>Group<td><code>df.groupby("k").agg(total=("v","sum"))</code>
+<tr><td>Combine<td><code>df.merge(o, on="id", how="left"); pd.concat([a,b])</code>
+<tr><td>Reshape<td><code>df.pivot_table(index="a", columns="b", values="v", aggfunc="sum")</code>
+<tr><td>Clean<td><code>df.fillna(0); df.drop_duplicates(); df.astype({"a":"int"}); df["c"].value_counts()</code>
+<tr><td>Write<td><code>df.to_csv(p, index=False); df.sort_values("a")</code>
+<tr><td>To Spark<td><code>sdf = spark.createDataFrame(pdf)</code>
+<tr><td>To pandas<td><code>pdf = sdf.limit(1000).toPandas()</code>
+<tr><td>Pandas API<td><code>import pyspark.pandas as ps; psdf = ps.read_csv(p); psdf.to_spark()</code>
+<tr><td>Arrow<td><code>spark.conf.set("spark.sql.execution.arrow.pyspark.enabled","true")</code>
+</table></div>
+
+</div></div>
+
+<div class="arch"><h1>Python data science: NumPy, pandas, Matplotlib &amp; scikit-learn</h1><div class="sub">Current APIs &middot; <code style="display:inline">import numpy as np, pandas as pd, matplotlib.pyplot as plt</code></div><div class="g4">
+
+<div class="card" style="--c:#2563eb"><h2>NumPy &mdash; create &amp; inspect</h2><table>
+<tr><td>From list<td><code>np.array([1,2,3]); np.array([[1.5,2,3],[4,5,6]])</code>
+<tr><td>Placeholders<td><code>np.zeros((3,4)); np.ones((2,3)); np.full((2,2),7); np.eye(2); np.empty((3,2))</code>
+<tr><td>Ranges<td><code>np.arange(10,25,5); np.linspace(0,2,9)</code>
+<tr><td>Random<td><code>rng = np.random.default_rng(0); rng.random((2,2)); rng.integers(0,10,5)</code>
+<tr><td>Inspect<td><code>a.shape a.ndim a.size a.dtype len(a)</code>
+<tr><td>Convert<td><code>a.astype(int)</code>
+<tr><td>Types<td><code>np.int64 np.float64 np.bool_ np.str_ object</code> (old <code>np.bool</code>, <code>np.object</code> aliases are removed)
+<tr><td>Copy<td><code>a.copy()</code> (new data) &middot; <code>a.view()</code> (shared data)
+<tr><td>Files<td><code>np.loadtxt(p, delimiter=","); np.savetxt(p, a); np.save("a.npy", a); np.load("a.npy")</code>
+</table></div>
+
+<div class="card" style="--c:#0d9488"><h2>NumPy &mdash; math &amp; shape</h2><table>
+<tr><td>Element-wise<td><code>a+b a-b a*b a/b; np.exp(a) np.sqrt(a) np.log(a) np.sin(a)</code>
+<tr><td>Matrix<td><code>a @ b; a.dot(b); a.T</code>
+<tr><td>Aggregate<td><code>a.sum(axis=0); a.min(); a.max(axis=1); a.mean(); np.median(a); np.std(a); a.cumsum(axis=1)</code>
+<tr><td>Correlation<td><code>np.corrcoef(a, b)</code>
+<tr><td>Compare<td><code>a == b; a &lt; 2; np.array_equal(a,b)</code>
+<tr><td>Reshape<td><code>a.reshape(3,-1); a.ravel(); a.flatten()</code>
+<tr><td>Sort<td><code>np.sort(a); a.sort(axis=0); np.argsort(a)</code>
+<tr><td>Broadcasting<td>shapes align from the right; each dimension must match or be 1
+</table></div>
+
+<div class="card" style="--c:#ea580c"><h2>NumPy &mdash; index &amp; combine</h2><table>
+<tr><td>Element<td><code>a[2]; b[1,2]</code>
+<tr><td>Slice<td><code>a[0:2]; b[0:2,1]; b[:1]; a[::-1]; c[1,...]</code>
+<tr><td>Boolean<td><code>a[a&lt;2]; a[(a&gt;1) &amp; (a&lt;5)]</code>
+<tr><td>Fancy<td><code>b[[1,0,1],[0,1,2]]; b[[1,0]][:,[0,2]]</code>
+<tr><td>Where<td><code>np.where(a&gt;2, a, 0)</code>
+<tr><td>Join<td><code>np.concatenate((a,d), axis=0); np.vstack((a,b)); np.hstack((e,f)); np.column_stack((a,d))</code>
+<tr><td>Split<td><code>np.split(a,3); np.hsplit(a,3); np.vsplit(c,2)</code>
+<tr><td>Edit<td><code>np.append(a,x); np.insert(a,1,5); np.delete(a,[1])</code>
+</table></div>
+
+<div class="card" style="--c:#7c3aed"><h2>pandas &mdash; create, reshape &amp; select</h2><table>
+<tr><td>Create<td><code>pd.DataFrame({"a":[4,5,6],"b":[7,8,9]}, index=[1,2,3])</code>
+<tr><td>Melt / pivot<td><code>pd.melt(df, id_vars=["id"]); df.pivot(index="i", columns="c", values="v")</code>
+<tr><td>Stack<td><code>pd.concat([df1,df2]); pd.concat([df1,df2], axis=1)</code>
+<tr><td>Order<td><code>df.sort_values("mpg", ascending=False); df.sort_index()</code>
+<tr><td>Rename / drop<td><code>df.rename(columns={"y":"year"}); df.drop(columns=["a"]); df.reset_index(drop=True)</code>
+<tr><td>Columns<td><code>df[["a","b"]]; df.a; df.filter(regex="^x"); df.iloc[:,[1,2]]</code>
+<tr><td>Rows<td><code>df[df.a&gt;7]; df.loc[df.a&gt;10, ["a","c"]]; df.query("a&gt;10 and b=='x'")</code>
+<tr><td>Top / sample<td><code>df.nlargest(3,"v"); df.sample(frac=0.5); df.head(n); df.tail(n)</code>
+<tr><td>Logic<td><code>df.a.isin(vals); df.a.isna(); df.a.notna(); &amp; | ~</code>
+<tr><td>Chaining<td><code>(df.melt().rename(columns={"variable":"var"}).query("value&gt;=200"))</code>
+</table></div>
+
+<div class="card s2" style="--c:#be185d"><h2>pandas &mdash; summarize, window, join &amp; missing data</h2><table>
+<tr><td>New columns<td><code>df.assign(area=lambda d: d.l*d.h); df["v"]=df.l*df.h; pd.qcut(df.c, 4); np.where(c, a, b)</code>
+<tr><td>Dates<td><code>df["d"]=pd.to_datetime(df["d"]); df.d.dt.year; df.d.dt.month_name()</code>
+<tr><td>Summarize<td><code>df.describe(); df.c.value_counts(); df.c.nunique(); df.agg(["sum","mean"])</code>
+<tr><td>Group<td><code>df.groupby("k").agg(total=("v","sum"), n=("v","size"))</code>
+<tr><td>Per-group column<td><code>df.groupby("k")["v"].transform("mean")</code>
+<tr><td>Shift / rank<td><code>df.v.shift(1); df.v.shift(-1); df.v.rank(method="dense"); df.v.rank(pct=True)</code>
+<tr><td>Cumulative<td><code>df.v.cumsum(); cummax(); cummin(); cumprod()</code>
+<tr><td>Windows<td><code>df.v.rolling(3).mean(); df.v.expanding().sum()</code>
+<tr><td>Joins<td><code>pd.merge(a, b, how="left"|"right"|"inner"|"outer", on="x1")</code>
+<tr><td>Semi / anti<td><code>a[a.x1.isin(b.x1)]; a[~a.x1.isin(b.x1)]</code>
+<tr><td>Set diff<td><code>a.merge(b, how="outer", indicator=True).query('_merge=="left_only"')</code>
+<tr><td>Missing<td><code>df.isna().sum(); df.dropna(); df.fillna(0); df.interpolate()</code>
+<tr><td>Quick plots<td><code>df.plot.hist(); df.plot.scatter(x="w", y="h")</code>
+</table></div>
+
+<div class="card s2" style="--c:#ca8a04"><h2>Matplotlib</h2>
+<pre>fig, ax = plt.subplots(figsize=(8, 4))
+ax.plot(x, y, color="steelblue", lw=2, ls="--", marker="o", label="y")
+ax.scatter(x, z, c="green", marker="^")
+ax.set(title="Title", xlabel="X", ylabel="Y", xlim=(0, 10))
+ax.legend(loc="best"); fig.tight_layout()
+fig.savefig("foo.png", dpi=200); plt.show()</pre><table>
+<tr><td>Grid<td><code>fig, axes = plt.subplots(2,2); axes[0,0].bar(x,h)</code>
+<tr><td>Charts<td><code>ax.bar barh hist boxplot violinplot fill_between axhline axvline imshow(cmap="viridis") contourf</code>
+<tr><td>Text<td><code>ax.text(x,y,"s"); ax.annotate("s", xy=(8,0), xytext=(10,1), arrowprops=dict(arrowstyle="-&gt;"))</code>
+<tr><td>Ticks / spines<td><code>ax.set_xticks([1,2,3]); ax.tick_params(axis="y", length=10); ax.spines["top"].set_visible(False)</code>
+<tr><td>Colorbar<td><code>fig.colorbar(im, ax=ax)</code>
+<tr><td>Spacing<td><code>fig.subplots_adjust(wspace=0.5, hspace=0.3); ax.margins(y=0.1)</code>
+<tr><td>Clean up<td><code>ax.cla(); fig.clf(); plt.close(fig)</code>
+</table></div>
+
+<div class="card s2" style="--c:#16a34a"><h2>scikit-learn &mdash; workflow &amp; models</h2>
+<pre>from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.neighbors import KNeighborsClassifier
+Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.25, random_state=0)
+model = make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=5))
+model.fit(Xtr, ytr); pred = model.predict(Xte); model.score(Xte, yte)</pre><table>
+<tr><td>Supervised<td><code>LinearRegression() LogisticRegression(max_iter=1000) SVC(kernel="linear") GaussianNB() KNeighborsClassifier() RandomForestClassifier()</code>
+<tr><td>Unsupervised<td><code>KMeans(n_clusters=3, n_init="auto") PCA(n_components=0.95)</code>
+<tr><td>Methods<td><code>fit, predict, predict_proba, transform, fit_transform, score</code>
+<tr><td>Preprocess<td><code>StandardScaler MinMaxScaler Normalizer Binarizer OneHotEncoder(handle_unknown="ignore") SimpleImputer(strategy="mean") PolynomialFeatures(2) ColumnTransformer</code>
+<tr><td>Labels<td><code>LabelEncoder().fit_transform(y)</code> (for targets only)
+</table><div class="warn">Fit scalers and encoders on training data only, and put them in a Pipeline to avoid leakage.</div></div>
+
+<div class="card s2" style="--c:#dc2626"><h2>scikit-learn &mdash; evaluate &amp; tune</h2><table>
+<tr><td>Classification<td><code>accuracy_score(yte,pred); classification_report(yte,pred); confusion_matrix(yte,pred)</code>
+<tr><td>Regression<td><code>mean_absolute_error(y,p); mean_squared_error(y,p); r2_score(y,p)</code>
+<tr><td>Clustering<td><code>adjusted_rand_score(y,p); homogeneity_score(y,p); v_measure_score(y,p)</code>
+<tr><td>Cross-validate<td><code>from sklearn.model_selection import cross_val_score<br>cross_val_score(model, X, y, cv=5)</code>
+<tr><td>Grid search<td><code>GridSearchCV(model, {"kneighborsclassifier__n_neighbors":[3,5,7]}, cv=5).fit(Xtr,ytr)<br>.best_score_  .best_params_</code>
+<tr><td>Random search<td><code>RandomizedSearchCV(model, param_distributions, n_iter=8, cv=4, random_state=5)</code>
+</table><div class="note">Everything lives in <code style="display:inline">sklearn.model_selection</code> now. The old <code style="display:inline">cross_validation</code> and <code style="display:inline">grid_search</code> modules and <code style="display:inline">Imputer</code> are gone.</div></div>
 
 </div></div></body></html>
